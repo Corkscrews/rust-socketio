@@ -108,22 +108,13 @@ impl Packet {
 impl TryFrom<Bytes> for Packet {
     type Error = Error;
     /// Decodes a single `Packet` from an `u8` byte stream.
+    /// The expected format is `packet_id_char + data` (e.g. `4{"key":"value"}`).
     fn try_from(
         bytes: Bytes,
     ) -> std::result::Result<Self, <Self as std::convert::TryFrom<Bytes>>::Error> {
         if bytes.is_empty() {
             return Err(Error::IncompletePacket());
         }
-
-        let length_end = bytes
-            .iter()
-            .position(|&b| b == b':')
-            .ok_or(Error::IncompletePacket())?;
-
-        // Assume that the rest of the data is the actual packet. The payload has been split
-        // before in the TryFrom<Bytes> implementation. TODO: Is this assumption correct?
-
-        let bytes = bytes.slice(length_end + 1..);
 
         let is_base64 = *bytes.first().ok_or(Error::IncompletePacket())? == b'b';
 
@@ -152,18 +143,9 @@ impl TryFrom<Bytes> for Packet {
 }
 
 impl From<Packet> for Bytes {
-    /// Encodes a `Packet` into an `u8` byte stream.
+    /// Encodes a `Packet` into an `u8` byte stream: `packet_id_char + data`.
     fn from(packet: Packet) -> Self {
-        let content =
-            String::from_utf8(packet.data.to_vec()).expect("Assuming packet data to be UTF-8");
-        let utf_16_len = content.encode_utf16().count();
-        // Add 1 for the packet_id!
-        let len_string = (utf_16_len + 1).to_string();
-
-        let mut result = BytesMut::with_capacity(len_string.len() + 1 + packet.data.len());
-
-        result.extend(len_string.as_bytes());
-        result.put_u8(b':');
+        let mut result = BytesMut::with_capacity(1 + packet.data.len());
 
         result.put_u8(packet.packet_id.to_string_byte());
         if packet.packet_id == PacketId::MessageBinary {
@@ -190,56 +172,34 @@ impl Payload {
 
 impl TryFrom<Bytes> for Payload {
     type Error = Error;
-    /// Decodes a `payload` which in the `engine.io` context means a chain of normal
-    /// packets, which start with their length in UTF-16 code units, and a colon.
+    /// Decodes a `payload` which in the `engine.io` v4 context means a sequence of
+    /// packets delimited by the ASCII record separator `\x1e`.
     fn try_from(payload: Bytes) -> Result<Self> {
         let mut packets = Vec::new();
 
-        let payload_str = std::str::from_utf8(&payload).or_else(|e| Err(Error::InvalidUtf8(e)))?;
-
-        let mut buffer = vec![];
-        let mut remaining_codeunits = 0;
-        let mut reading_length = true;
-
-        for codeunit in payload_str.encode_utf16() {
-            if reading_length {
-                if codeunit == ':' as u16 {
-                    let string =
-                        String::from_utf16(&buffer).or_else(|e| Err(Error::InvalidPacket()))?;
-                    remaining_codeunits = match string.parse() {
-                        Ok(value) => value,
-                        Err(_) => {
-                            return Err(Error::InvalidPacket());
-                        }
-                    };
-                    reading_length = false;
-                }
-                buffer.push(codeunit);
-            } else {
-                buffer.push(codeunit);
-                remaining_codeunits -= 1;
-                if remaining_codeunits == 0 {
-                    let string =
-                        String::from_utf16(&buffer).or_else(|e| Err(Error::InvalidPacket()))?;
-                    buffer = vec![];
-                    let packet = Packet::try_from(Bytes::from(string))?;
-                    packets.push(packet);
-                    reading_length = true;
-                }
+        for chunk in payload.split(|&b| b == Payload::SEPARATOR as u8) {
+            if chunk.is_empty() {
+                continue;
             }
+            let packet = Packet::try_from(Bytes::copy_from_slice(chunk))?;
+            packets.push(packet);
         }
+
         Ok(Payload(packets))
     }
 }
 
 impl TryFrom<Payload> for Bytes {
     type Error = Error;
-    /// Encodes a payload. Payload in the `engine.io` context means a chain of
-    /// normal `packets`.
+    /// Encodes a payload: packets joined by the `\x1e` record-separator.
     fn try_from(packets: Payload) -> Result<Self> {
         let mut buf = BytesMut::new();
+        let mut first = true;
         for packet in packets {
-            // at the moment no base64 encoding is used
+            if !first {
+                buf.put_u8(Payload::SEPARATOR as u8);
+            }
+            first = false;
             buf.extend(Bytes::from(packet.clone()));
         }
         Ok(buf.freeze())
