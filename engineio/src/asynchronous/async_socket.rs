@@ -102,9 +102,14 @@ impl Socket {
             PacketId::Upgrade => {
                 // this is already checked during the handshake, so just do nothing here
             }
-            PacketId::Ping | PacketId::Open => {
-                // this will never happen as the ping and open
-                // packets are only sent by the client
+            PacketId::Ping => {
+                // EIO v3: server initiates Ping, client responds with Pong
+                let pong = Packet::new(PacketId::Pong, packet.data.clone());
+                let data: Bytes = pong.into();
+                self.transport.lock().await.as_transport().emit(data, false).await?;
+                *self.last_ping.lock().await = Instant::now();
+            }
+            PacketId::Open => {
                 return Err(Error::InvalidPacket());
             }
             PacketId::Pong => {
