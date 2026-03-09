@@ -61,6 +61,7 @@ impl ClientBuilder {
     ///                 Payload::Binary(bin_data) => println!("Received bytes: {:#?}", bin_data),
     ///                 // This is deprecated, use Payload::Text instead
     ///                 Payload::String(str) => println!("Received: {}", str),
+    ///                 _ => {}
     ///             }
     ///         }.boxed()
     ///     };
@@ -134,6 +135,7 @@ impl ClientBuilder {
     ///                     Payload::Binary(bin_data) => println!("Received bytes: {:#?}", bin_data),
     ///                     // This is deprecated, use Payload::Text instead
     ///                     Payload::String(str) => println!("Received: {}", str),
+    ///                     _ => {}
     ///                 }
     ///             }
     ///             .boxed()
@@ -170,6 +172,7 @@ impl ClientBuilder {
     ///                     Payload::Binary(bin_data) => println!("Received bytes: {:#?}", bin_data),
     ///                     // This is deprecated use Payload::Text instead
     ///                     Payload::String(str) => println!("Received: {}", str),
+    ///                     _ => {}
     ///                 }
     ///             }
     ///             .boxed() // <-- this makes sure we end up with a `BoxFuture<_>`

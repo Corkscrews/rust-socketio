@@ -86,6 +86,22 @@ impl Packet {
                     None,
                 ))
             }
+            Payload::TextBinary { mut text, binary } => {
+                let count = binary.len() as u8;
+                text.insert(0, serde_json::Value::String(event.into()));
+                Ok(Packet::new(
+                    if id.is_some() {
+                        PacketId::BinaryAck
+                    } else {
+                        PacketId::BinaryEvent
+                    },
+                    nsp.to_owned(),
+                    Some(serde_json::to_string(&text)?),
+                    id,
+                    count,
+                    Some(binary),
+                ))
+            }
         }
     }
 }
@@ -180,15 +196,22 @@ impl From<&Packet> for Bytes {
         }
 
         if packet.attachments.is_some() {
-            let num = packet.attachment_count - 1;
-
-            // check if an event type is present
-            if let Some(event_type) = packet.data.as_ref() {
-                let _ = write!(
-                    buffer,
-                    "[{event_type},{{\"_placeholder\":true,\"num\":{num}}}]",
-                );
+            if let Some(data) = packet.data.as_ref() {
+                if data.starts_with('[') {
+                    // TextBinary: data is already the full JSON array with
+                    // placeholders embedded by the caller — emit as-is.
+                    buffer.push_str(data);
+                } else {
+                    // Binary: data is just the event name string;
+                    // wrap with a single placeholder (existing behavior).
+                    let num = packet.attachment_count - 1;
+                    let _ = write!(
+                        buffer,
+                        "[{data},{{\"_placeholder\":true,\"num\":{num}}}]",
+                    );
+                }
             } else {
+                let num = packet.attachment_count - 1;
                 let _ = write!(buffer, "[{{\"_placeholder\":true,\"num\":{num}}}]");
             }
         } else if let Some(data) = packet.data.as_ref() {
@@ -670,5 +693,107 @@ mod test {
                 attachments: None
             }
         )
+    }
+
+    #[test]
+    fn new_from_payload_text_binary_single_attachment() {
+        let audio_bytes = Bytes::from_static(&[0xDE, 0xAD, 0xBE, 0xEF]);
+        let payload = Payload::TextBinary {
+            text: vec![
+                serde_json::json!("data"),
+                serde_json::json!({"index": 0, "data": {"_placeholder": true, "num": 0}}),
+            ],
+            binary: vec![audio_bytes.clone()],
+        };
+
+        let result =
+            Packet::new_from_payload(payload, "frontendvr".into(), "/", None).unwrap();
+
+        assert_eq!(result.packet_type, PacketId::BinaryEvent);
+        assert_eq!(result.attachment_count, 1);
+        assert_eq!(result.attachments, Some(vec![audio_bytes.clone()]));
+        assert_eq!(
+            result.data,
+            Some(
+                "[\"frontendvr\",\"data\",{\"data\":{\"_placeholder\":true,\"num\":0},\"index\":0}]"
+                    .to_owned()
+            )
+        );
+
+        // Verify the encoded text frame
+        let encoded = Bytes::from(&result);
+        let encoded_str = std::str::from_utf8(&encoded).unwrap();
+        assert_eq!(
+            encoded_str,
+            "51-[\"frontendvr\",\"data\",{\"data\":{\"_placeholder\":true,\"num\":0},\"index\":0}]"
+        );
+    }
+
+    #[test]
+    fn new_from_payload_text_binary_two_attachments() {
+        let bin0 = Bytes::from_static(&[1, 2, 3]);
+        let bin1 = Bytes::from_static(&[4, 5, 6]);
+        let payload = Payload::TextBinary {
+            text: vec![
+                serde_json::json!({
+                    "audio": {"_placeholder": true, "num": 0},
+                    "image": {"_placeholder": true, "num": 1},
+                }),
+            ],
+            binary: vec![bin0.clone(), bin1.clone()],
+        };
+
+        let result =
+            Packet::new_from_payload(payload, "upload".into(), "/", None).unwrap();
+
+        assert_eq!(result.packet_type, PacketId::BinaryEvent);
+        assert_eq!(result.attachment_count, 2);
+        assert_eq!(result.attachments, Some(vec![bin0, bin1]));
+
+        let encoded = Bytes::from(&result);
+        let encoded_str = std::str::from_utf8(&encoded).unwrap();
+        assert!(encoded_str.starts_with("52-"));
+        assert!(encoded_str.contains("\"_placeholder\":true"));
+    }
+
+    #[test]
+    fn new_from_payload_text_binary_ack() {
+        let bin = Bytes::from_static(&[7, 8, 9]);
+        let payload = Payload::TextBinary {
+            text: vec![serde_json::json!({"data": {"_placeholder": true, "num": 0}})],
+            binary: vec![bin.clone()],
+        };
+
+        let result =
+            Packet::new_from_payload(payload, "ack_event".into(), "/admin", Some(42)).unwrap();
+
+        assert_eq!(result.packet_type, PacketId::BinaryAck);
+        assert_eq!(result.id, Some(42));
+        assert_eq!(result.nsp, "/admin");
+        assert_eq!(result.attachment_count, 1);
+
+        let encoded = Bytes::from(&result);
+        let encoded_str = std::str::from_utf8(&encoded).unwrap();
+        assert!(encoded_str.starts_with("61-/admin,42"));
+    }
+
+    #[test]
+    fn encode_existing_binary_payload_unchanged() {
+        // Regression: ensure Payload::Binary still produces the old format
+        let packet = Packet::new(
+            PacketId::BinaryEvent,
+            "/".to_owned(),
+            Some(String::from("\"hello\"")),
+            None,
+            1,
+            Some(vec![Bytes::from_static(&[1, 2, 3])]),
+        );
+
+        assert_eq!(
+            Bytes::from(&packet),
+            "51-[\"hello\",{\"_placeholder\":true,\"num\":0}]"
+                .to_string()
+                .into_bytes()
+        );
     }
 }

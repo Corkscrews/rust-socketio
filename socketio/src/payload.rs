@@ -12,9 +12,23 @@ pub enum Payload {
     #[deprecated = "Use `Payload::Text` instead. Continue existing behavior with: Payload::from(String)"]
     /// String that is sent as JSON if this is a JSON string, or as a raw string if it isn't
     String(String),
+
+    /// JSON payload with embedded binary attachments.
+    /// The caller inserts `{"_placeholder": true, "num": N}` values in
+    /// the JSON where binary data should go, and provides the
+    /// corresponding `Bytes` in the `binary` vec (indexed by `num`).
+    TextBinary {
+        text: Vec<serde_json::Value>,
+        binary: Vec<Bytes>,
+    },
 }
 
 impl Payload {
+    /// Build a text payload with binary attachments.
+    pub fn text_binary(text: Vec<serde_json::Value>, binary: Vec<Bytes>) -> Self {
+        Payload::TextBinary { text, binary }
+    }
+
     pub(crate) fn string_to_value(string: String) -> serde_json::Value {
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(&string) {
             value
@@ -150,5 +164,23 @@ mod tests {
 
         let sut = Payload::from(Bytes::from_static(&[1, 2, 3]));
         assert_eq!(Payload::Binary(Bytes::from_static(&[1, 2, 3])), sut);
+    }
+
+    #[test]
+    fn test_text_binary() {
+        let text = vec![
+            json!("data"),
+            json!({"index": 0, "data": {"_placeholder": true, "num": 0}}),
+        ];
+        let binary = vec![Bytes::from_static(&[1, 2, 3])];
+        let sut = Payload::text_binary(text.clone(), binary.clone());
+
+        assert_eq!(
+            Payload::TextBinary {
+                text: text.clone(),
+                binary: binary.clone()
+            },
+            sut
+        );
     }
 }

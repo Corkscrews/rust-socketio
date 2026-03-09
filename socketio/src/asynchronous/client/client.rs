@@ -376,6 +376,7 @@ impl Client {
     ///                 Payload::Binary(bytes) => println!("Received bytes: {:#?}", bytes),
     ///                 // This is deprecated use Payload::Text instead
     ///                 Payload::String(str) => println!("{}", str),
+    ///                 _ => {}
     ///             }
     ///         }.boxed()
     ///     };
@@ -650,6 +651,7 @@ mod test {
                         #[allow(deprecated)]
                         Payload::String(str) => println!("Received string: {}", str),
                         Payload::Binary(bin) => println!("Received binary data: {:#?}", bin),
+                        _ => {}
                     }
                 }
                 .boxed()

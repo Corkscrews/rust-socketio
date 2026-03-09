@@ -182,6 +182,7 @@ impl RawClient {
     ///         Payload::Binary(bytes) => println!("Received bytes: {:#?}", bytes),
     ///         // This is deprecated, use Payload::Text instead
     ///         Payload::String(str) => println!("{}", str),
+    ///         _ => {}
     ///    }
     /// };
     ///
@@ -436,6 +437,7 @@ mod test {
                 Payload::String(str) => println!("Received string: {}", str),
                 Payload::Text(text) => println!("Received json: {:#?}", text),
                 Payload::Binary(bin) => println!("Received binary data: {:#?}", bin),
+                _ => {}
             })
             .connect()?;
 

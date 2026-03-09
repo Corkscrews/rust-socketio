@@ -66,6 +66,7 @@ impl ClientBuilder {
     ///                Payload::Binary(bin_data) => println!("Received bytes: {:#?}", bin_data),
     ///                // This payload type is deprecated, use Payload::Text instead
     ///                Payload::String(str) => println!("Received: {}", str),
+    ///                _ => {}
     ///            }
     /// };
     ///
@@ -162,6 +163,7 @@ impl ClientBuilder {
     ///                Payload::Binary(bin_data) => println!("Received bytes: {:#?}", bin_data),
     ///                // This payload type is deprecated, use Payload::Text instead
     ///                Payload::String(str) => println!("Received: {}", str),
+    ///                _ => {}
     ///            }
     ///     })
     ///     .on("error", |err, _| eprintln!("Error: {:#?}", err))

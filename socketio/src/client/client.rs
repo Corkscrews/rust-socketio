@@ -110,6 +110,7 @@ impl Client {
     ///         Payload::Binary(bytes) => println!("Received bytes: {:#?}", bytes),
     ///         // This is deprecated, use Payload::Text instead.
     ///         Payload::String(str) => println!("{}", str),
+    ///         _ => {}
     ///    }
     /// };
     ///
