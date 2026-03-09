@@ -42,11 +42,7 @@ impl Packet {
     ) -> Result<Packet> {
         match payload {
             Payload::Binary(bin_data) => Ok(Packet::new(
-                if id.is_some() {
-                    PacketId::BinaryAck
-                } else {
-                    PacketId::BinaryEvent
-                },
+                PacketId::BinaryEvent,
                 nsp.to_owned(),
                 Some(serde_json::Value::String(event.into()).to_string()),
                 id,
@@ -90,11 +86,7 @@ impl Packet {
                 let count = binary.len() as u8;
                 text.insert(0, serde_json::Value::String(event.into()));
                 Ok(Packet::new(
-                    if id.is_some() {
-                        PacketId::BinaryAck
-                    } else {
-                        PacketId::BinaryEvent
-                    },
+                    PacketId::BinaryEvent,
                     nsp.to_owned(),
                     Some(serde_json::to_string(&text)?),
                     id,
@@ -767,14 +759,14 @@ mod test {
         let result =
             Packet::new_from_payload(payload, "ack_event".into(), "/admin", Some(42)).unwrap();
 
-        assert_eq!(result.packet_type, PacketId::BinaryAck);
+        assert_eq!(result.packet_type, PacketId::BinaryEvent);
         assert_eq!(result.id, Some(42));
         assert_eq!(result.nsp, "/admin");
         assert_eq!(result.attachment_count, 1);
 
         let encoded = Bytes::from(&result);
         let encoded_str = std::str::from_utf8(&encoded).unwrap();
-        assert!(encoded_str.starts_with("61-/admin,42"));
+        assert!(encoded_str.starts_with("51-/admin,42"));
     }
 
     #[test]
