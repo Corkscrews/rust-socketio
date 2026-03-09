@@ -8,7 +8,7 @@ use std::{
 };
 
 use async_stream::try_stream;
-use bytes::Bytes;
+use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::{stream, Stream, StreamExt};
 use tokio::{
     runtime::Handle,
@@ -171,10 +171,12 @@ impl Socket {
 
         let is_binary = packet.packet_id == PacketId::MessageBinary;
 
-        // send a post request with the encoded payload as body
-        // if this is a binary attachment, then send the raw bytes
         let data: Bytes = if is_binary {
-            packet.data
+            // EIO v3: binary WebSocket frames must start with the packet type byte
+            let mut buf = BytesMut::with_capacity(1 + packet.data.len());
+            buf.put_u8(PacketId::Message as u8);
+            buf.put(packet.data);
+            buf.freeze()
         } else {
             packet.into()
         };
